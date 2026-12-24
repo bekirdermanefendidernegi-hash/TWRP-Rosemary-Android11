@@ -78,6 +78,22 @@ jobs:
           grep -q '^TARGET_ARCH_VARIANT := armv8-a$' "$BOARD"
           grep -q '^TARGET_2ND_ARCH_VARIANT := armv8-2a$' "$BOARD"
 
+      - name: Add missing Boot HAL 1.2
+        run: |
+          cd "$HOME/twrp"
+
+          if [ ! -f hardware/interfaces/boot/1.2/Android.bp ]; then
+            git clone --depth=1 -b android-12.0.0_r1 \
+              https://android.googlesource.com/platform/hardware/interfaces \
+              /tmp/hal12
+
+            cp -a /tmp/hal12/boot/1.2 hardware/interfaces/boot/
+          fi
+
+          echo "=== BOOT HAL 1.2 ==="
+          test -f hardware/interfaces/boot/1.2/Android.bp
+          cat hardware/interfaces/boot/1.2/Android.bp
+
       - name: Build TWRP boot image
         shell: bash
         run: |
