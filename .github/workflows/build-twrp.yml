@@ -1,4 +1,3 @@
-
 name: TWRP Rosemary Android 11
 
 on:
@@ -66,33 +65,62 @@ jobs:
       - name: Fix ARM architecture
         run: |
           cd "$HOME/twrp"
-          BOARD="device/redmi/rosemary/BoardConfig.mk"
+          FILE="device/redmi/rosemary/BoardConfig.mk"
+          sed -i -E 's/^TARGET_ARCH_VARIANT[[:space:]]*:=.*/TARGET_ARCH_VARIANT := armv8-a/' "$FILE"
+          sed -i -E 's/^TARGET_2ND_ARCH_VARIANT[[:space:]]*:=.*/TARGET_2ND_ARCH_VARIANT := armv8-2a/' "$FILE"
+          grep -n ARCH_VARIANT "$FILE"
 
-          sed -i -E 's/^[[:space:]]*TARGET_ARCH_VARIANT[[:space:]]*[:?+]?=.*/TARGET_ARCH_VARIANT := armv8-a/' "$BOARD"
+      - name: Add Boot HAL 1.2
+        run: |
+          cd "$HOME/twrp"
+          git clone --depth=1 \
+            -b android-12.0.0_r1 \
+            https://android.googlesource.com/platform/hardware/interfaces \
+            "$RUNNER_TEMP/interfaces12"
 
-          sed -i -E 's/^[[:space:]]*TARGET_2ND_ARCH_VARIANT[[:space:]]*[:?+]?=.*/TARGET_2ND_ARCH_VARIANT := armv8-2a/' "$BOARD"
+          mkdir -p hardware/interfaces/boot/1.2
 
-          echo "=== ARCHITECTURE CONFIGURATION ==="
-          grep -nE 'TARGET_.*(ARCH|CPU_VARIANT)' "$BOARD"
+          cp -a "$RUNNER_TEMP/interfaces12/boot/1.2/." \
+            hardware/interfaces/boot/1.2/
 
-          grep -q '^TARGET_ARCH_VARIANT := armv8-a$' "$BOARD"
-          grep -q '^TARGET_2ND_ARCH_VARIANT := armv8-2a$' "$BOARD"
-
-      - name: Add missing Boot HAL 1.2
+      - name: Fix Soong license compatibility
         run: |
           cd "$HOME/twrp"
 
-          if [ ! -f hardware/interfaces/boot/1.2/Android.bp ]; then
-            git clone --depth=1 -b android-12.0.0_r1 \
-              https://android.googlesource.com/platform/hardware/interfaces \
-              /tmp/hal12
+          python3 <<'PY'
+          from pathlib import Path
+          import re
 
-            cp -a /tmp/hal12/boot/1.2 hardware/interfaces/boot/
+          root = Path("hardware/interfaces/boot/1.2")
+
+          for path in root.rglob("Android.bp"):
+              text = path.read_text()
+
+              text = re.sub(
+                  r'(?ms)^[ \t]*package\s*\{[^{}]*\}\s*',
+                  '',
+                  text
+              )
+
+              text = re.sub(
+                  r'default_applicable_licenses\s*:\s*\[[^\]]*\]\s*,?',
+                  '',
+                  text,
+                  flags=re.S
+              )
+
+              path.write_text(text)
+              print("Patched:", path)
+
+          PY
+
+          if grep -R -n \
+            --include="Android.bp" \
+            "default_applicable_licenses" \
+            hardware/interfaces/boot/1.2; then
+            echo "Unsupported license property remains"
+            exit 1
           fi
-
-          echo "=== BOOT HAL 1.2 ==="
-          test -f hardware/interfaces/boot/1.2/Android.bp
-          cat hardware/interfaces/boot/1.2/Android.bp
 
       - name: Build TWRP boot image
         shell: bash
