@@ -1,0 +1,25 @@
+name: TWRP Rosemary Android 11
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  environment-check:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Check build environment
+        run: |
+          echo "=== DISK SPACE ==="
+          df -h
+          echo "=== MEMORY ==="
+          free -h
+          echo "=== CPU ==="
+          nproc
+          echo "=== TWRP SOURCE ==="
+          git ls-remote --exit-code --heads https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git twrp-11
+          echo "=== ROSEMARY SOURCE ==="
+          git ls-remote --exit-code --heads https://github.com/ekasomantri14/recovery_device_xiaomi_rosemary.git android-11.0
