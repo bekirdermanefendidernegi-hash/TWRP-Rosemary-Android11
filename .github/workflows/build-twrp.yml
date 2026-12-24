@@ -7,19 +7,81 @@ permissions:
   contents: read
 
 jobs:
-  environment-check:
+  build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 350
 
     steps:
-      - name: Check build environment
+      - name: Prepare disk space
         run: |
-          echo "=== DISK SPACE ==="
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
           df -h
-          echo "=== MEMORY ==="
-          free -h
-          echo "=== CPU ==="
-          nproc
-          echo "=== TWRP SOURCE ==="
-          git ls-remote --exit-code --heads https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git twrp-11
-          echo "=== ROSEMARY SOURCE ==="
-          git ls-remote --exit-code --heads https://github.com/ekasomantri14/recovery_device_xiaomi_rosemary.git android-11.0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl \
+            flex g++-multilib gcc-multilib git \
+            git-lfs gperf libxml2-utils \
+            libncurses5 libncurses5-dev \
+            libssl-dev lzop python3 \
+            rsync unzip xsltproc zip \
+            openjdk-11-jdk
+
+      - name: Install Repo
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name "TWRP Builder"
+          git config --global user.email "builder@example.com"
+
+      - name: Initialize TWRP Android 11
+        run: |
+          mkdir -p "$HOME/twrp"
+          cd "$HOME/twrp"
+          repo init --depth=1 \
+            -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
+            -b twrp-11
+
+      - name: Download TWRP sources
+        run: |
+          cd "$HOME/twrp"
+          repo sync -c -j4 --no-tags --no-clone-bundle
+          df -h
+
+      - name: Download Rosemary device tree
+        run: |
+          cd "$HOME/twrp"
+          mkdir -p device/xiaomi
+          git clone --depth=1 -b android-11.0 \
+            https://github.com/ekasomantri14/recovery_device_xiaomi_rosemary.git \
+            device/xiaomi/rosemary
+
+      - name: Build TWRP boot image
+        shell: bash
+        run: |
+          cd "$HOME/twrp"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          source build/envsetup.sh
+          lunch twrp_rosemary-eng
+          mka bootimage -j4
+
+      - name: Verify output
+        run: |
+          IMG="$HOME/twrp/out/target/product/rosemary/boot.img"
+          test -f "$IMG"
+          ls -lh "$IMG"
+          sha256sum "$IMG"
+
+      - name: Upload TWRP image
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-Rosemary-Android11
+          path: ~/twrp/out/target/product/rosemary/boot.img
+          if-no-files-found: error
+          retention-days: 7
