@@ -1,3 +1,4 @@
+
 name: TWRP Rosemary Android 11
 
 on:
@@ -65,9 +66,17 @@ jobs:
       - name: Fix ARM architecture
         run: |
           cd "$HOME/twrp"
-          sed -i 's/armv8-2a-dotprod/armv8-a/g' device/redmi/rosemary/BoardConfig.mk
-          sed -i 's/armv8-2a/armv8-a/g' device/redmi/rosemary/BoardConfig.mk
-          grep -n ARCH_VARIANT device/redmi/rosemary/BoardConfig.mk
+          BOARD="device/redmi/rosemary/BoardConfig.mk"
+
+          sed -i -E 's/^[[:space:]]*TARGET_ARCH_VARIANT[[:space:]]*[:?+]?=.*/TARGET_ARCH_VARIANT := armv8-a/' "$BOARD"
+
+          sed -i -E 's/^[[:space:]]*TARGET_2ND_ARCH_VARIANT[[:space:]]*[:?+]?=.*/TARGET_2ND_ARCH_VARIANT := armv8-2a/' "$BOARD"
+
+          echo "=== ARCHITECTURE CONFIGURATION ==="
+          grep -nE 'TARGET_.*(ARCH|CPU_VARIANT)' "$BOARD"
+
+          grep -q '^TARGET_ARCH_VARIANT := armv8-a$' "$BOARD"
+          grep -q '^TARGET_2ND_ARCH_VARIANT := armv8-2a$' "$BOARD"
 
       - name: Build TWRP boot image
         shell: bash
@@ -81,7 +90,7 @@ jobs:
       - name: Verify output
         run: |
           IMG="$HOME/twrp/out/target/product/rosemary/boot.img"
-          test -f "$IMG"
+          test -s "$IMG"
           ls -lh "$IMG"
           sha256sum "$IMG"
 
