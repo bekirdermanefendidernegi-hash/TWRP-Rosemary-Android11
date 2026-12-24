@@ -57,10 +57,10 @@ jobs:
       - name: Download Rosemary device tree
         run: |
           cd "$HOME/twrp"
-          mkdir -p device/xiaomi
+          mkdir -p device/redmi
           git clone --depth=1 -b android-11.0 \
             https://github.com/ekasomantri14/recovery_device_xiaomi_rosemary.git \
-            device/xiaomi/rosemary
+            device/redmi/rosemary
 
       - name: Build TWRP boot image
         shell: bash
