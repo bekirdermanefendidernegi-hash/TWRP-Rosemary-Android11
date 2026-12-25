@@ -55,115 +55,84 @@ jobs:
           repo sync -c -j4 --no-tags --no-clone-bundle
           df -h
 
-      - name: Download Rosemary device tree
+      - name: Download original Android 11 device tree
         run: |
           cd "$HOME/twrp"
           mkdir -p device/redmi
-          git clone --depth=1 -b android-11.0 \
+          git clone -b android-11.0 \
             https://github.com/ekasomantri14/recovery_device_xiaomi_rosemary.git \
             device/redmi/rosemary
 
-      - name: Fix ARM architecture
+          cd device/redmi/rosemary
+          git checkout --detach 54d3ef7
+          git log -1 --oneline
+
+      - name: Check device configuration
         run: |
           cd "$HOME/twrp"
+
           FILE="device/redmi/rosemary/BoardConfig.mk"
-          sed -i -E 's/^TARGET_ARCH_VARIANT[[:space:]]*:=.*/TARGET_ARCH_VARIANT := armv8-a/' "$FILE"
-          sed -i -E 's/^TARGET_2ND_ARCH_VARIANT[[:space:]]*:=.*/TARGET_2ND_ARCH_VARIANT := armv8-2a/' "$FILE"
+
           grep -n ARCH_VARIANT "$FILE"
+          grep -n TARGET_KERNEL "$FILE"
+          grep -n TW_INCLUDE_CRYPTO "$FILE"
+          grep -n TW_INCLUDE_FBE "$FILE"
+          grep -n BOARD_BOOTIMAGE_PARTITION_SIZE "$FILE"
 
-      - name: Add Boot HAL 1.2
-        run: |
-          cd "$HOME/twrp"
-          git clone --depth=1 \
-            -b android-12.0.0_r1 \
-            https://android.googlesource.com/platform/hardware/interfaces \
-            "$RUNNER_TEMP/interfaces12"
+          echo "Device dependencies:"
+          cat device/redmi/rosemary/twrp.dependencies
 
-          mkdir -p hardware/interfaces/boot/1.2
-
-          cp -a "$RUNNER_TEMP/interfaces12/boot/1.2/." \
-            hardware/interfaces/boot/1.2/
-
-      - name: Fix Soong license compatibility
+      - name: Download device dependencies
         run: |
           cd "$HOME/twrp"
 
           python3 <<'PY'
+          import json
+          import subprocess
           from pathlib import Path
-          import re
-
-          root = Path("hardware/interfaces/boot/1.2")
-
-          for path in root.rglob("Android.bp"):
-              text = path.read_text()
-
-              text = re.sub(
-                  r'(?ms)^[ \t]*package\s*\{[^{}]*\}\s*',
-                  '',
-                  text
-              )
-
-              text = re.sub(
-                  r'default_applicable_licenses\s*:\s*\[[^\]]*\]\s*,?',
-                  '',
-                  text,
-                  flags=re.S
-              )
-
-              path.write_text(text)
-              print("Patched:", path)
-
-          PY
-
-          if grep -R -n \
-            --include="Android.bp" \
-            "default_applicable_licenses" \
-            hardware/interfaces/boot/1.2; then
-            echo "Unsupported license property remains"
-            exit 1
-          fi
-
-      - name: Disable incompatible Vibrator HAL
-        run: |
-          cd "$HOME/twrp"
-
-          python3 <<'PY'
-          from pathlib import Path
-          import re
 
           root = Path("device/redmi/rosemary")
-          module = "android.hardware.vibrator-service.rosemary"
-          count = 0
+          dependencies = json.loads(
+              (root / "twrp.dependencies").read_text()
+          )
 
-          for path in root.rglob("*.mk"):
-              text = path.read_text()
+          for dep in dependencies:
+              repository = dep["repository"]
+              target = Path(dep["target_path"])
+              branch = dep.get("branch")
 
-              updated, changes = re.subn(
-                  r'(?<![\w.\-])' + re.escape(module) + r'(?![\w.\-])',
-                  '',
-                  text
-              )
+              if target.exists():
+                  print("Already exists:", target)
+                  continue
 
-              if changes:
-                  path.write_text(updated)
-                  count += changes
-                  print("Patched:", path)
+              if repository.startswith("https://"):
+                  url = repository
+              elif "/" in repository:
+                  url = "https://github.com/" + repository
+              else:
+                  raise RuntimeError(
+                      "Repository owner required: " + repository
+                  )
 
-          print("Removed package references:", count)
+              target.parent.mkdir(parents=True, exist_ok=True)
 
-          if count == 0:
-              raise SystemExit("Vibrator package reference not found; inspect device tree.")
+              command = ["git", "clone", "--depth=1"]
+
+              if branch:
+                  command += ["-b", branch]
+
+              command += [url, str(target)]
+
+              subprocess.run(command, check=True)
 
           PY
 
-          echo "Remaining vibrator references:"
-          grep -R -n \
-            --include="*.mk" \
-            --include="Android.bp" \
-            --include="*.rc" \
-            --include="*.xml" \
-            "android.hardware.vibrator-service.rosemary" \
-            device/redmi/rosemary || true
+      - name: Verify kernel source
+        run: |
+          cd "$HOME/twrp"
+          test -f kernel/redmi/rosemary/Makefile
+          echo "Kernel source found"
+          df -h
 
       - name: Build TWRP boot image
         shell: bash
@@ -177,7 +146,16 @@ jobs:
       - name: Verify output
         run: |
           IMG="$HOME/twrp/out/target/product/rosemary/boot.img"
+
           test -s "$IMG"
+
+          SIZE=$(stat -c%s "$IMG")
+
+          if [ "$SIZE" -gt 67108864 ]; then
+            echo "Boot image exceeds partition size"
+            exit 1
+          fi
+
           ls -lh "$IMG"
           sha256sum "$IMG"
 
